@@ -7,6 +7,25 @@ jobs here; this service handles delivery, retries, and failure tracking.
 
 ---
 
+## Problem Understanding
+
+The core problem is a **decoupling problem**, not just a networking problem.
+
+Multiple internal business systems need to notify external vendors (ad networks, CRMs, inventory systems) when key events happen. Each vendor has a different API shape. If we let every business system call vendors directly, we get:
+- Vendor API details scattered across every service
+- No retry logic — a transient vendor outage causes silent data loss
+- No visibility into what was sent, when, and whether it succeeded
+
+The right mental model is a **reliable async relay**: business systems hand off a notification and forget it. This service owns the "get it there eventually" contract.
+
+Key observations that shaped the design:
+- **Business systems don't care about the response** — this means fire-and-forget is the right interface, and delivery can be fully async
+- **Vendors have different APIs** — but the difference is just URL + headers + body, which the caller already knows; we don't need to abstract it
+- **"Reliable" means retrying on transient failures**, not exactly-once — duplicate delivery is acceptable, missed delivery is not
+- **The hardest failure case is a vendor that's down for hours** — the system needs to keep state across restarts and retry on a schedule, not just in-memory
+
+---
+
 ## Quick Start
 
 ```bash
@@ -153,3 +172,22 @@ clusters) not justified until throughput significantly exceeds this design's cap
 | Compliance needs | Full audit log of all delivery attempts and responses |
 
 ---
+
+## AI Usage Notes
+
+### Where AI helped
+- **Scaffolding** — initial file structure, FastAPI/SQLAlchemy/Redis boilerplate
+- **Dashboard HTML/CSS** — dark-mode layout, status badge styling, filter tabs
+- **Retry queue pattern** — Redis ZSET approach for scheduling delayed retries
+
+### Suggestions I didn't adopt
+- **Kafka as the queue** — AI defaulted to enterprise-grade messaging. Kept Redis because operational simplicity matters more at v1; Kafka adds broker management with no real benefit here.
+- **Exactly-once delivery via transactional outbox** — technically correct but adds DB transaction complexity not justified when at-least-once is acceptable to the business.
+- **Circuit breaker per vendor** — AI suggested this for resilience. Deferred it: exponential backoff already stops hammering a down vendor without the extra state machine.
+- **Vendor adapter plugin system** — AI proposed a class hierarchy for vendor-specific serialization. Passthrough headers/body is simpler and sufficient until real vendor diversity demands it.
+
+### Key decisions I made
+
+1. **At-least-once semantics** — The business cases (ad conversion, CRM update, inventory change) tolerate duplicate delivery better than missed delivery. A deliberate call, not an oversight.
+2. **Redis ZSET for retry scheduling** — Sorted sets give O(log n) scheduling with no extra process or cron job. The scheduler polls every 5s.
+3. **`cancel_retry` on manual retry** — AI's initial implementation had a race condition where stale ZSET entries could ghost-fire and re-fail a successfully retried job. Fixed by explicitly removing the job from the retry schedule before re-enqueuing.
