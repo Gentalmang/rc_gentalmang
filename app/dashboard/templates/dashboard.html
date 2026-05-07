@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Notification Service · Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+           background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+
+    header { padding: 24px 32px; border-bottom: 1px solid #1e293b;
+             display: flex; align-items: center; gap: 12px; }
+    header h1 { font-size: 1.4rem; font-weight: 700; color: #f8fafc; }
+    header span { font-size: 0.75rem; background: #334155; padding: 2px 8px;
+                  border-radius: 12px; color: #94a3b8; }
+
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+             gap: 16px; padding: 24px 32px; }
+    .stat-card { background: #1e293b; border-radius: 12px; padding: 16px 20px;
+                 border: 1px solid #334155; }
+    .stat-card .label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em;
+                        color: #64748b; margin-bottom: 6px; }
+    .stat-card .value { font-size: 1.8rem; font-weight: 700; }
+    .stat-card.success .value { color: #34d399; }
+    .stat-card.failed  .value { color: #f87171; }
+    .stat-card.dead    .value { color: #fb923c; }
+    .stat-card.rate    .value { color: #818cf8; }
+
+    .filters { padding: 0 32px 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+    .filter-btn { padding: 6px 14px; border-radius: 20px; border: 1px solid #334155;
+                  background: transparent; color: #94a3b8; cursor: pointer; font-size: 0.8rem;
+                  text-decoration: none; transition: all 0.15s; }
+    .filter-btn:hover { border-color: #818cf8; color: #e2e8f0; }
+    .filter-btn.active { background: #818cf8; border-color: #818cf8; color: #fff; }
+
+    .table-wrap { padding: 0 32px 32px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th { text-align: left; padding: 10px 12px; color: #64748b; font-weight: 600;
+         font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em;
+         border-bottom: 1px solid #1e293b; }
+    td { padding: 12px; border-bottom: 1px solid #1e293b; vertical-align: top; max-width: 280px;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    tr:hover td { background: #1e293b55; }
+
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px;
+             font-size: 0.7rem; font-weight: 600; }
+    .badge-pending   { background: #1e3a5f; color: #60a5fa; }
+    .badge-delivering{ background: #1c3a2e; color: #34d399; }
+    .badge-done      { background: #14532d; color: #4ade80; }
+    .badge-failed    { background: #3b1f1f; color: #f87171; }
+    .badge-dead      { background: #431407; color: #fb923c; }
+
+    .retry-btn { padding: 4px 10px; background: #1d4ed8; color: #fff; border: none;
+                 border-radius: 6px; cursor: pointer; font-size: 0.75rem; }
+    .retry-btn:hover { background: #2563eb; }
+
+    .empty { text-align: center; padding: 48px; color: #475569; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Notification Service</h1>
+  <span>Dashboard</span>
+</header>
+
+<div class="stats">
+  <div class="stat-card">
+    <div class="label">Total Jobs</div>
+    <div class="value">{{ stats.total }}</div>
+  </div>
+  <div class="stat-card success">
+    <div class="label">Delivered</div>
+    <div class="value">{{ stats.done }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Pending</div>
+    <div class="value" style="color:#60a5fa">{{ stats.pending }}</div>
+  </div>
+  <div class="stat-card failed">
+    <div class="label">Retrying</div>
+    <div class="value">{{ stats.failed }}</div>
+  </div>
+  <div class="stat-card dead">
+    <div class="label">Dead</div>
+    <div class="value">{{ stats.dead }}</div>
+  </div>
+  <div class="stat-card rate">
+    <div class="label">Success Rate</div>
+    <div class="value">{{ stats.success_rate }}%</div>
+  </div>
+</div>
+
+<div class="filters">
+  <a href="/dashboard/" class="filter-btn {% if not current_status %}active{% endif %}">All</a>
+  <a href="/dashboard/?status=pending"    class="filter-btn {% if current_status == 'pending' %}active{% endif %}">Pending</a>
+  <a href="/dashboard/?status=delivering" class="filter-btn {% if current_status == 'delivering' %}active{% endif %}">Delivering</a>
+  <a href="/dashboard/?status=done"       class="filter-btn {% if current_status == 'done' %}active{% endif %}">Done</a>
+  <a href="/dashboard/?status=failed"     class="filter-btn {% if current_status == 'failed' %}active{% endif %}">Failed</a>
+  <a href="/dashboard/?status=dead"       class="filter-btn {% if current_status == 'dead' %}active{% endif %}">Dead</a>
+</div>
+
+<div class="table-wrap">
+  {% if jobs %}
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Target URL</th>
+        <th>Status</th>
+        <th>Attempts</th>
+        <th>Last Error</th>
+        <th>Created</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for job in jobs %}
+      <tr>
+        <td title="{{ job.id }}">{{ job.id[:8] }}…</td>
+        <td title="{{ job.target_url }}">{{ job.target_url }}</td>
+        <td><span class="badge badge-{{ job.status.value }}">{{ job.status.value }}</span></td>
+        <td>{{ job.attempt_count }}</td>
+        <td>
+          {% if job.last_error %}
+            <span style="color:#f87171;font-size:0.75rem">{{ job.last_error[:120] }}</span>
+          {% else %}
+            <span style="color:#475569">—</span>
+          {% endif %}
+        </td>
+        <td style="color:#64748b">{{ job.created_at.strftime('%m-%d %H:%M') }}</td>
+        <td>
+          {% if job.status.value in ('dead', 'failed') %}
+          <form method="post" action="/dashboard/{{ job.id }}/retry" style="display:inline">
+            <button class="retry-btn" type="submit">Retry</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">No jobs found.</div>
+  {% endif %}
+</div>
+
+</body>
+</html>
